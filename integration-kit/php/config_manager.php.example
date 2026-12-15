@@ -1,0 +1,19 @@
+<?php
+/**
+ * config_manager.php — Conexão deste sistema com o Portal Manager
+ * Copie este arquivo para config_manager.php na raiz do seu sistema (ex: /var/www/html/atendeai/)
+ * e preencha com a URL e API Key geradas no Portal Manager.
+ */
+
+if (!defined('MANAGER_API_URL')) {
+    define('MANAGER_API_URL', 'http://127.0.0.1:3005');
+}
+
+if (!defined('MANAGER_API_KEY')) {
+    define('MANAGER_API_KEY', 'COLE_AQUI_A_API_KEY_DO_SISTEMA');
+}
+
+// Tempo de cache local da licença em segundos (evita lentidão e dá resiliência)
+if (!defined('MANAGER_CACHE_TTL')) {
+    define('MANAGER_CACHE_TTL', 120);
+}

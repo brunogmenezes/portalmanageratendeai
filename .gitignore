@@ -1,0 +1,26 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+*.p12
+*.pfx
+*.tsbuildinfo
+
+# env files
+.env
+.env*.local
+
+# uploads
+/public/uploads/suporte/*
+!/public/uploads/suporte/.gitkeep
