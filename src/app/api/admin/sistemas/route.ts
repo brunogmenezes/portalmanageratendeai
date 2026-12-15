@@ -62,7 +62,6 @@ export async function GET(req: NextRequest) {
       sistemas: list,
       provision_defaults: {
         base_dir: defaults.base_dir,
-        default_git_repo: defaults.default_git_repo,
       },
     });
   } catch (err) {
@@ -101,12 +100,12 @@ export async function POST(req: NextRequest) {
 
     const pastaRaw = String(body.pasta_nome || '').trim();
     const dbRaw = String(body.db_nome || '').trim();
-    const gitRaw = String(body.git_repo || '').trim();
     const dominioRaw = String(body.nginx_dominio || '').trim();
+    const defaults = getProvisionDefaults();
 
     const pastaNome = pastaRaw ? validarNomePasta(pastaRaw) : null;
     const dbNome = dbRaw ? validarNomeDb(dbRaw) : null;
-    const gitRepo = gitRaw ? validarGitRepo(gitRaw) : null;
+    const gitRepo = defaults.default_git_repo ? validarGitRepo(defaults.default_git_repo) : null;
     const nginxDominio = dominioRaw ? validarDominio(dominioRaw) : null;
 
     if (prov.criar_pasta && !pastaNome) {

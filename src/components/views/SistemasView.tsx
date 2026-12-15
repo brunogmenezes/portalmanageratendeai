@@ -82,7 +82,6 @@ function SistemasContent() {
   const [salvando, setSalvando] = useState(false);
   const [erroForm, setErroForm] = useState('');
   const [baseDir, setBaseDir] = useState('/var/www/html');
-  const [defaultGitRepo, setDefaultGitRepo] = useState('https://github.com/brunogmenezes/atendeai.git');
 
   const [pastaEditadaManual, setPastaEditadaManual] = useState(false);
   const [dbEditadoManual, setDbEditadoManual] = useState(false);
@@ -111,7 +110,6 @@ function SistemasContent() {
     observacoes: '',
     pasta_nome: '',
     db_nome: '',
-    git_repo: 'https://github.com/brunogmenezes/atendeai.git',
     nginx_dominio: '',
     criar_pasta: true,
     criar_db: true,
@@ -131,12 +129,6 @@ function SistemasContent() {
       if (data.ok) {
         setSistemas(data.sistemas || []);
         if (data.provision_defaults?.base_dir) setBaseDir(data.provision_defaults.base_dir);
-        if (data.provision_defaults?.default_git_repo) {
-          setDefaultGitRepo(data.provision_defaults.default_git_repo);
-          setForm((prev) =>
-            prev.git_repo ? prev : { ...prev, git_repo: data.provision_defaults.default_git_repo }
-          );
-        }
       }
     } finally {
       setLoading(false);
@@ -199,7 +191,6 @@ function SistemasContent() {
           observacoes: form.observacoes,
           pasta_nome: form.pasta_nome,
           db_nome: form.db_nome,
-          git_repo: form.git_repo,
           nginx_dominio: form.nginx_dominio,
           provisionar: {
             criar_pasta: form.criar_pasta,
@@ -227,7 +218,6 @@ function SistemasContent() {
         observacoes: '',
         pasta_nome: '',
         db_nome: '',
-        git_repo: defaultGitRepo,
         nginx_dominio: '',
       });
       setPastaEditadaManual(false);
@@ -579,19 +569,7 @@ function SistemasContent() {
                         />
                       </div>
 
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Repositório Git para Clonar
-                        </label>
-                        <input
-                          value={form.git_repo}
-                          onChange={(e) => setForm({ ...form, git_repo: e.target.value })}
-                          placeholder="Deixe vazio para criar apenas pasta vazia"
-                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-indigo-500"
-                        />
-                      </div>
-
-                      <div>
+                      <div className="sm:col-span-2">
                         <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
                           <Globe className="h-3.5 w-3.5 text-indigo-600" />
                           Domínio / Subdomínio (Nginx)

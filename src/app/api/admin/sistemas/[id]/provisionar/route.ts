@@ -3,6 +3,7 @@ import { requireAdminApi } from '@/lib/auth';
 import { query } from '@/lib/db';
 import { SistemaRow, registrarLogSistema } from '@/lib/licenca';
 import {
+  getProvisionDefaults,
   provisionarSistema,
   validarDominio,
   validarGitRepo,
@@ -40,12 +41,12 @@ export async function POST(
 
     const pastaRaw = String(body.pasta_nome ?? sistema.pasta_nome ?? '').trim();
     const dbRaw = String(body.db_nome ?? sistema.db_nome ?? '').trim();
-    const gitRaw = String(body.git_repo ?? sistema.git_repo ?? '').trim();
     const dominioRaw = String(body.nginx_dominio ?? sistema.nginx_dominio ?? '').trim();
+    const defaults = getProvisionDefaults();
 
     const pastaNome = pastaRaw ? validarNomePasta(pastaRaw) : null;
     const dbNome = dbRaw ? validarNomeDb(dbRaw) : null;
-    const gitRepo = gitRaw ? validarGitRepo(gitRaw) : null;
+    const gitRepo = defaults.default_git_repo ? validarGitRepo(defaults.default_git_repo) : null;
     const nginxDominio = dominioRaw ? validarDominio(dominioRaw) : null;
 
     // Salva metadados atualizados no registro do sistema

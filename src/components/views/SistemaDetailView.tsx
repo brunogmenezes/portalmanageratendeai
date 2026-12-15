@@ -118,7 +118,6 @@ export default function SistemaDetailPage() {
     observacoes: '',
     pasta_nome: '',
     db_nome: '',
-    git_repo: '',
     nginx_dominio: '',
   });
 
@@ -153,7 +152,6 @@ export default function SistemaDetailPage() {
         observacoes: s.observacoes || '',
         pasta_nome: s.pasta_nome || '',
         db_nome: s.db_nome || '',
-        git_repo: s.git_repo || 'https://github.com/brunogmenezes/atendeai.git',
         nginx_dominio: s.nginx_dominio || '',
       });
     } finally {
@@ -291,7 +289,6 @@ export default function SistemaDetailPage() {
         body: JSON.stringify({
           pasta_nome: editForm.pasta_nome,
           db_nome: editForm.db_nome,
-          git_repo: editForm.git_repo,
           nginx_dominio: editForm.nginx_dominio,
           ...provOpts,
           executar_certbot: provOpts.criar_nginx && provOpts.executar_certbot,
@@ -633,7 +630,7 @@ define('MANAGER_API_KEY', '${sistema.api_key}');`;
           </button>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-600">Pasta (/var/www/html/...)</label>
             <input
@@ -650,14 +647,6 @@ define('MANAGER_API_KEY', '${sistema.api_key}');`;
               onChange={(e) => setEditForm({ ...editForm, db_nome: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })}
               placeholder="atendeai_lojacentro"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-600">Repositório Git</label>
-            <input
-              value={editForm.git_repo}
-              onChange={(e) => setEditForm({ ...editForm, git_repo: e.target.value })}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
             />
           </div>
           <div>
