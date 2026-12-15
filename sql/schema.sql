@@ -32,10 +32,19 @@ CREATE TABLE IF NOT EXISTS public.sistemas (
     dias_tolerancia INT NOT NULL DEFAULT 5,
     status VARCHAR(20) NOT NULL DEFAULT 'ATIVA',
     observacoes TEXT,
+    pasta_nome VARCHAR(80),
+    db_nome VARCHAR(80),
+    git_repo VARCHAR(255),
+    nginx_dominio VARCHAR(160),
     ultimo_ping_em TIMESTAMP WITHOUT TIME ZONE,
     criado_em TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     atualizado_em TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE public.sistemas ADD COLUMN IF NOT EXISTS pasta_nome VARCHAR(80);
+ALTER TABLE public.sistemas ADD COLUMN IF NOT EXISTS db_nome VARCHAR(80);
+ALTER TABLE public.sistemas ADD COLUMN IF NOT EXISTS git_repo VARCHAR(255);
+ALTER TABLE public.sistemas ADD COLUMN IF NOT EXISTS nginx_dominio VARCHAR(160);
 
 CREATE INDEX IF NOT EXISTS idx_sistemas_status ON public.sistemas (status);
 CREATE INDEX IF NOT EXISTS idx_sistemas_proximo_vencimento ON public.sistemas (proximo_vencimento);

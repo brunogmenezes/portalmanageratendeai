@@ -10,13 +10,16 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  FolderGit2,
   KeyRound,
+  Play,
   QrCode,
   RefreshCw,
   Save,
   Shield,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
 import { LicencaBadge, PagamentoBadge } from '@/components/StatusBadge';
 import { formatBRL, formatDateBR, formatDateTimeBR } from '@/lib/format';
@@ -38,6 +41,10 @@ interface SistemaDetail {
   dias_tolerancia: number;
   status: string;
   observacoes: string | null;
+  pasta_nome: string | null;
+  db_nome: string | null;
+  git_repo: string | null;
+  nginx_dominio: string | null;
   ultimo_ping_em: string | null;
   licenca: {
     situacao: string;
@@ -85,6 +92,14 @@ export default function SistemaDetailPage() {
   const [pixModal, setPixModal] = useState<PagamentoRow | null>(null);
   const [manualModal, setManualModal] = useState(false);
   const [manualForm, setManualForm] = useState({ valor: '', observacoes: '', renovar: true });
+  const [provOpts, setProvOpts] = useState({
+    criar_pasta: true,
+    criar_db: true,
+    importar_sql: true,
+    criar_nginx: false,
+    executar_certbot: false,
+  });
+  const [provEtapas, setProvEtapas] = useState<Array<{ etapa: string; ok: boolean; detalhe: string }>>([]);
 
   const [editForm, setEditForm] = useState({
     nome: '',
@@ -101,6 +116,10 @@ export default function SistemaDetailPage() {
     dias_tolerancia: '',
     status: 'ATIVA',
     observacoes: '',
+    pasta_nome: '',
+    db_nome: '',
+    git_repo: '',
+    nginx_dominio: '',
   });
 
   async function carregar() {
@@ -132,6 +151,10 @@ export default function SistemaDetailPage() {
         dias_tolerancia: String(s.dias_tolerancia ?? 5),
         status: s.status || 'ATIVA',
         observacoes: s.observacoes || '',
+        pasta_nome: s.pasta_nome || '',
+        db_nome: s.db_nome || '',
+        git_repo: s.git_repo || 'https://github.com/brunogmenezes/atendeai.git',
+        nginx_dominio: s.nginx_dominio || '',
       });
     } finally {
       setLoading(false);
@@ -251,6 +274,40 @@ export default function SistemaDetailPage() {
         data.pago
           ? 'Pagamento Pix confirmado! Assinatura renovada automaticamente.'
           : `Status atual na Efí: ${data.statusEfi || data.pagamento?.status || 'PENDENTE'}.`
+      );
+      await carregar();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleProvisionarAgora() {
+    setBusy(true);
+    setProvEtapas([]);
+    try {
+      const res = await fetch(`/api/admin/sistemas/${id}/provisionar`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pasta_nome: editForm.pasta_nome,
+          db_nome: editForm.db_nome,
+          git_repo: editForm.git_repo,
+          nginx_dominio: editForm.nginx_dominio,
+          ...provOpts,
+          executar_certbot: provOpts.criar_nginx && provOpts.executar_certbot,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        notify('erro', data.erro || 'Erro ao provisionar sistema.');
+        return;
+      }
+      setProvEtapas(data.provisionamento?.etapas || []);
+      notify(
+        data.provisionamento?.ok ? 'ok' : 'erro',
+        data.provisionamento?.ok
+          ? 'Provisionamento concluído com sucesso!'
+          : 'Provisionamento executado com avisos/erros — confira as etapas abaixo.'
       );
       await carregar();
     } finally {
@@ -557,6 +614,137 @@ define('MANAGER_API_KEY', '${sistema.api_key}');`;
           />
         </div>
       </form>
+
+      {/* Infraestrutura & Provisionamento */}
+      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <FolderGit2 className="h-4 w-4 text-indigo-600" />
+            <h2 className="text-base font-semibold text-slate-900">Infraestrutura & Provisionamento</h2>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleProvisionarAgora}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {busy ? 'Executando...' : 'Executar Provisionamento'}
+          </button>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Pasta (/var/www/html/...)</label>
+            <input
+              value={editForm.pasta_nome}
+              onChange={(e) => setEditForm({ ...editForm, pasta_nome: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '') })}
+              placeholder="lojacentro"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Banco PostgreSQL</label>
+            <input
+              value={editForm.db_nome}
+              onChange={(e) => setEditForm({ ...editForm, db_nome: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })}
+              placeholder="atendeai_lojacentro"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Repositório Git</label>
+            <input
+              value={editForm.git_repo}
+              onChange={(e) => setEditForm({ ...editForm, git_repo: e.target.value })}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-600">Domínio Nginx</label>
+            <input
+              value={editForm.nginx_dominio}
+              onChange={(e) => setEditForm({ ...editForm, nginx_dominio: e.target.value })}
+              placeholder="cliente.netsolutions.com.br"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-4 text-xs text-slate-700">
+          <label className="flex items-center gap-1.5 font-medium">
+            <input
+              type="checkbox"
+              checked={provOpts.criar_pasta}
+              onChange={(e) => setProvOpts({ ...provOpts, criar_pasta: e.target.checked })}
+            />
+            Criar pasta / Clonar Git
+          </label>
+          <label className="flex items-center gap-1.5 font-medium">
+            <input
+              type="checkbox"
+              checked={provOpts.criar_db}
+              onChange={(e) => setProvOpts({ ...provOpts, criar_db: e.target.checked })}
+            />
+            Criar banco DB
+          </label>
+          <label className="flex items-center gap-1.5 font-medium">
+            <input
+              type="checkbox"
+              disabled={!provOpts.criar_db}
+              checked={provOpts.criar_db && provOpts.importar_sql}
+              onChange={(e) => setProvOpts({ ...provOpts, importar_sql: e.target.checked })}
+            />
+            Importar estruturadb.sql
+          </label>
+          <label className="flex items-center gap-1.5 font-medium">
+            <input
+              type="checkbox"
+              checked={provOpts.criar_nginx}
+              onChange={(e) =>
+                setProvOpts({
+                  ...provOpts,
+                  criar_nginx: e.target.checked,
+                  executar_certbot: e.target.checked ? provOpts.executar_certbot : false,
+                })
+              }
+            />
+            Configurar Nginx
+          </label>
+          {provOpts.criar_nginx && (
+            <label className="flex items-center gap-1.5 font-semibold text-indigo-700">
+              <input
+                type="checkbox"
+                checked={provOpts.executar_certbot}
+                onChange={(e) => setProvOpts({ ...provOpts, executar_certbot: e.target.checked })}
+              />
+              Rodar Certbot SSL
+            </label>
+          )}
+        </div>
+
+        {provEtapas.length > 0 && (
+          <div className="mt-4 space-y-2">
+            {provEtapas.map((et, idx) => (
+              <div
+                key={idx}
+                className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 text-xs ${
+                  et.ok ? 'border-emerald-200 bg-emerald-50/50 text-slate-700' : 'border-rose-200 bg-rose-50 text-rose-900'
+                }`}
+              >
+                {et.ok ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                ) : (
+                  <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                )}
+                <div>
+                  <span className="font-bold">{et.etapa}:</span> {et.detalhe}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Histórico de Pagamentos */}
       <div className="rounded-xl border border-slate-200 bg-white shadow-xs">

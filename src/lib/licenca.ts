@@ -18,6 +18,10 @@ export interface SistemaRow {
   dias_tolerancia: number;
   status: 'ATIVA' | 'VENCIDA' | 'SUSPENSA' | 'ISENTA';
   observacoes: string | null;
+  pasta_nome?: string | null;
+  db_nome?: string | null;
+  git_repo?: string | null;
+  nginx_dominio?: string | null;
   ultimo_ping_em: string | Date | null;
   criado_em: string | Date;
   atualizado_em: string | Date;

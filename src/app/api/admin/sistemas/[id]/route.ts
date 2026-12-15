@@ -187,6 +187,10 @@ export async function PATCH(
            dias_tolerancia = $13,
            status = $14,
            observacoes = $15,
+           pasta_nome = $16,
+           db_nome = $17,
+           git_repo = $18,
+           nginx_dominio = $19,
            atualizado_em = CURRENT_TIMESTAMP
        WHERE id = $1
        RETURNING *`,
@@ -206,6 +210,10 @@ export async function PATCH(
         diasTolerancia,
         status,
         body.observacoes !== undefined ? (String(body.observacoes).trim() || null) : current.observacoes,
+        body.pasta_nome !== undefined ? (String(body.pasta_nome).trim().toLowerCase() || null) : (current.pasta_nome ?? null),
+        body.db_nome !== undefined ? (String(body.db_nome).trim().toLowerCase() || null) : (current.db_nome ?? null),
+        body.git_repo !== undefined ? (String(body.git_repo).trim() || null) : (current.git_repo ?? null),
+        body.nginx_dominio !== undefined ? (String(body.nginx_dominio).trim().toLowerCase() || null) : (current.nginx_dominio ?? null),
       ]
     );
 

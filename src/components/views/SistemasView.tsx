@@ -4,13 +4,18 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import {
+  CheckCircle2,
+  Database,
   ExternalLink,
+  FolderGit2,
+  Globe,
   Plus,
   Search,
   Server,
   Wifi,
   WifiOff,
   X,
+  XCircle,
 } from 'lucide-react';
 import { LicencaBadge } from '@/components/StatusBadge';
 import { formatBRL, formatDateBR, formatRelativeTime } from '@/lib/format';
@@ -23,6 +28,9 @@ interface SistemaItem {
   whatsapp: string | null;
   tipo_sistema: string;
   url_sistema: string | null;
+  pasta_nome: string | null;
+  db_nome: string | null;
+  nginx_dominio: string | null;
   plano_nome: string;
   valor_mensal: number;
   dia_vencimento: number;
@@ -38,6 +46,32 @@ interface SistemaItem {
   };
 }
 
+interface ProvisionStep {
+  etapa: string;
+  ok: boolean;
+  detalhe: string;
+}
+
+function toSlugPasta(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 40);
+}
+
+function toSlugDb(str: string): string {
+  const base = str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 45);
+  return base && /^[0-9]/.test(base) ? `db_${base}` : base;
+}
+
 function SistemasContent() {
   const searchParams = useSearchParams();
   const [sistemas, setSistemas] = useState<SistemaItem[]>([]);
@@ -47,6 +81,17 @@ function SistemasContent() {
   const [modalAberto, setModalAberto] = useState(searchParams.get('novo') === '1');
   const [salvando, setSalvando] = useState(false);
   const [erroForm, setErroForm] = useState('');
+  const [baseDir, setBaseDir] = useState('/var/www/html');
+  const [defaultGitRepo, setDefaultGitRepo] = useState('https://github.com/brunogmenezes/atendeai.git');
+
+  const [pastaEditadaManual, setPastaEditadaManual] = useState(false);
+  const [dbEditadoManual, setDbEditadoManual] = useState(false);
+  const [resultadoProvisionamento, setResultadoProvisionamento] = useState<{
+    sistemaId: number;
+    sistemaNome: string;
+    ok: boolean;
+    etapas: ProvisionStep[];
+  } | null>(null);
 
   const defaultVenc = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
   const [form, setForm] = useState({
@@ -64,6 +109,15 @@ function SistemasContent() {
     dias_tolerancia: '5',
     status: 'ATIVA',
     observacoes: '',
+    pasta_nome: '',
+    db_nome: '',
+    git_repo: 'https://github.com/brunogmenezes/atendeai.git',
+    nginx_dominio: '',
+    criar_pasta: true,
+    criar_db: true,
+    importar_sql: true,
+    criar_nginx: false,
+    executar_certbot: false,
   });
 
   async function carregar() {
@@ -76,6 +130,13 @@ function SistemasContent() {
       const data = await res.json();
       if (data.ok) {
         setSistemas(data.sistemas || []);
+        if (data.provision_defaults?.base_dir) setBaseDir(data.provision_defaults.base_dir);
+        if (data.provision_defaults?.default_git_repo) {
+          setDefaultGitRepo(data.provision_defaults.default_git_repo);
+          setForm((prev) =>
+            prev.git_repo ? prev : { ...prev, git_repo: data.provision_defaults.default_git_repo }
+          );
+        }
       }
     } finally {
       setLoading(false);
@@ -87,6 +148,32 @@ function SistemasContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusFiltro]);
 
+  function handleNomeChange(valor: string) {
+    setForm((prev) => ({
+      ...prev,
+      nome: valor,
+      pasta_nome: pastaEditadaManual ? prev.pasta_nome : toSlugPasta(valor),
+      db_nome: dbEditadoManual ? prev.db_nome : toSlugDb(valor),
+    }));
+  }
+
+  function handleDominioChange(valor: string) {
+    const clean = valor.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    setForm((prev) => ({
+      ...prev,
+      nginx_dominio: valor,
+      url_sistema: clean ? `https://${clean}` : prev.url_sistema,
+    }));
+  }
+
+  function abrirNovoModal() {
+    setErroForm('');
+    setResultadoProvisionamento(null);
+    setPastaEditadaManual(false);
+    setDbEditadoManual(false);
+    setModalAberto(true);
+  }
+
   async function handleCriar(e: React.FormEvent) {
     e.preventDefault();
     setErroForm('');
@@ -96,10 +183,31 @@ function SistemasContent() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...form,
+          nome: form.nome,
+          cliente_nome: form.cliente_nome,
+          cnpj_cpf: form.cnpj_cpf,
+          email_contato: form.email_contato,
+          whatsapp: form.whatsapp,
+          tipo_sistema: form.tipo_sistema,
+          url_sistema: form.url_sistema,
+          plano_nome: form.plano_nome,
           valor_mensal: Number(form.valor_mensal),
           dia_vencimento: Number(form.dia_vencimento),
+          proximo_vencimento: form.proximo_vencimento,
           dias_tolerancia: Number(form.dias_tolerancia),
+          status: form.status,
+          observacoes: form.observacoes,
+          pasta_nome: form.pasta_nome,
+          db_nome: form.db_nome,
+          git_repo: form.git_repo,
+          nginx_dominio: form.nginx_dominio,
+          provisionar: {
+            criar_pasta: form.criar_pasta,
+            criar_db: form.criar_db,
+            importar_sql: form.importar_sql,
+            criar_nginx: form.criar_nginx,
+            executar_certbot: form.criar_nginx && form.executar_certbot,
+          },
         }),
       });
       const data = await res.json();
@@ -107,7 +215,7 @@ function SistemasContent() {
         setErroForm(data.erro || 'Erro ao cadastrar sistema.');
         return;
       }
-      setModalAberto(false);
+
       setForm({
         ...form,
         nome: '',
@@ -117,8 +225,25 @@ function SistemasContent() {
         whatsapp: '',
         url_sistema: '',
         observacoes: '',
+        pasta_nome: '',
+        db_nome: '',
+        git_repo: defaultGitRepo,
+        nginx_dominio: '',
       });
-      carregar();
+      setPastaEditadaManual(false);
+      setDbEditadoManual(false);
+      await carregar();
+
+      if (data.provisionamento && Array.isArray(data.provisionamento.etapas) && data.provisionamento.etapas.length > 0) {
+        setResultadoProvisionamento({
+          sistemaId: data.sistema.id,
+          sistemaNome: data.sistema.nome,
+          ok: Boolean(data.provisionamento.ok),
+          etapas: data.provisionamento.etapas,
+        });
+      } else {
+        setModalAberto(false);
+      }
     } catch {
       setErroForm('Erro de conexão.');
     } finally {
@@ -137,11 +262,11 @@ function SistemasContent() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Sistemas Gerenciados</h1>
           <p className="text-sm text-slate-500">
-            Cadastre seus sistemas clientes, controle vencimentos, chaves de API e bloqueios remotos.
+            Cadastre e provisione automaticamente novas instâncias (pasta, banco PostgreSQL e Nginx).
           </p>
         </div>
         <button
-          onClick={() => setModalAberto(true)}
+          onClick={abrirNovoModal}
           className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
         >
           <Plus className="h-4 w-4" />
@@ -163,7 +288,7 @@ function SistemasContent() {
             type="text"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Buscar por sistema, cliente, CNPJ ou URL..."
+            placeholder="Buscar por sistema, cliente, pasta, banco ou URL..."
             className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
           />
         </form>
@@ -201,7 +326,7 @@ function SistemasContent() {
             </div>
             <p className="text-sm font-medium text-slate-900">Nenhum sistema encontrado</p>
             <p className="mt-1 text-xs text-slate-500">
-              Clique em &quot;Novo Sistema&quot; para cadastrar o AtendeAí ou outra instalação cliente.
+              Clique em &quot;Novo Sistema&quot; para cadastrar e provisionar uma nova instalação.
             </p>
           </div>
         ) : (
@@ -210,7 +335,7 @@ function SistemasContent() {
               <thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="px-5 py-3.5 font-medium">Sistema / Cliente</th>
-                  <th className="px-5 py-3.5 font-medium">Tipo / Conexão</th>
+                  <th className="px-5 py-3.5 font-medium">Infraestrutura</th>
                   <th className="px-5 py-3.5 font-medium">Plano & Valor</th>
                   <th className="px-5 py-3.5 font-medium">Vencimento</th>
                   <th className="px-5 py-3.5 font-medium">Situação</th>
@@ -238,9 +363,21 @@ function SistemasContent() {
                       )}
                     </td>
                     <td className="px-5 py-4">
-                      <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                        {s.tipo_sistema}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                          {s.tipo_sistema}
+                        </span>
+                        {s.pasta_nome && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-[11px] text-indigo-700">
+                            /{s.pasta_nome}
+                          </span>
+                        )}
+                        {s.db_nome && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-mono text-[11px] text-emerald-700">
+                            db:{s.db_nome}
+                          </span>
+                        )}
+                      </div>
                       <div className="mt-1 flex items-center gap-1 text-xs text-slate-500">
                         {isOnline(s.ultimo_ping_em) ? (
                           <Wifi className="h-3.5 w-3.5 text-emerald-500" />
@@ -280,207 +417,407 @@ function SistemasContent() {
       {/* Modal Novo Sistema */}
       {modalAberto && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
             <div className="mb-5 flex items-center justify-between border-b border-slate-100 pb-4">
               <div>
-                <h2 className="text-lg font-bold text-slate-900">Cadastrar Novo Sistema</h2>
+                <h2 className="text-lg font-bold text-slate-900">
+                  {resultadoProvisionamento ? 'Relatório de Provisionamento' : 'Cadastrar & Provisionar Novo Sistema'}
+                </h2>
                 <p className="text-xs text-slate-500">
-                  Uma chave de API exclusiva será gerada automaticamente para integração.
+                  {resultadoProvisionamento
+                    ? `Resumo da criação de "${resultadoProvisionamento.sistemaNome}".`
+                    : 'Cria o cadastro com API Key e opcionalmente já cria a pasta, banco PostgreSQL e Nginx.'}
                 </p>
               </div>
               <button
-                onClick={() => setModalAberto(false)}
+                onClick={() => {
+                  setModalAberto(false);
+                  setResultadoProvisionamento(null);
+                }}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            {erroForm && (
-              <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
-                {erroForm}
-              </div>
-            )}
+            {resultadoProvisionamento ? (
+              <div className="space-y-4">
+                <div
+                  className={`rounded-xl border p-4 text-sm font-medium ${
+                    resultadoProvisionamento.ok
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-amber-200 bg-amber-50 text-amber-900'
+                  }`}
+                >
+                  {resultadoProvisionamento.ok
+                    ? 'Sistema cadastrado e todas as etapas de provisionamento concluídas com sucesso!'
+                    : 'Sistema cadastrado, mas uma ou mais etapas de provisionamento tiveram aviso/erro. Veja o detalhe abaixo:'}
+                </div>
 
-            <form onSubmit={handleCriar} className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Nome do Sistema / Instância *
-                  </label>
-                  <input
-                    required
-                    value={form.nome}
-                    onChange={(e) => setForm({ ...form, nome: e.target.value })}
-                    placeholder="Ex: AtendeAí — Loja Centro"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                  />
+                <div className="space-y-2">
+                  {resultadoProvisionamento.etapas.map((et, idx) => (
+                    <div
+                      key={idx}
+                      className={`flex items-start gap-3 rounded-xl border p-3.5 text-xs ${
+                        et.ok
+                          ? 'border-emerald-100 bg-emerald-50/40 text-slate-700'
+                          : 'border-rose-200 bg-rose-50/60 text-rose-900'
+                      }`}
+                    >
+                      {et.ok ? (
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                      ) : (
+                        <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                      )}
+                      <div>
+                        <p className="font-bold text-slate-900">{et.etapa}</p>
+                        <p className="mt-0.5 break-all">{et.detalhe}</p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Cliente / Empresa *
-                  </label>
-                  <input
-                    required
-                    value={form.cliente_nome}
-                    onChange={(e) => setForm({ ...form, cliente_nome: e.target.value })}
-                    placeholder="Ex: Comercial Silva Ltda"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                  />
-                </div>
-              </div>
 
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Tipo de Sistema</label>
-                  <input
-                    value={form.tipo_sistema}
-                    onChange={(e) => setForm({ ...form, tipo_sistema: e.target.value })}
-                    placeholder="AtendeAí"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">CNPJ / CPF</label>
-                  <input
-                    value={form.cnpj_cpf}
-                    onChange={(e) => setForm({ ...form, cnpj_cpf: e.target.value })}
-                    placeholder="00.000.000/0001-00"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">WhatsApp</label>
-                  <input
-                    value={form.whatsapp}
-                    onChange={(e) => setForm({ ...form, whatsapp: e.target.value })}
-                    placeholder="(11) 99999-9999"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">URL do Sistema</label>
-                  <input
-                    value={form.url_sistema}
-                    onChange={(e) => setForm({ ...form, url_sistema: e.target.value })}
-                    placeholder="https://cliente.seudominio.com"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">E-mail de Contato</label>
-                  <input
-                    type="email"
-                    value={form.email_contato}
-                    onChange={(e) => setForm({ ...form, email_contato: e.target.value })}
-                    placeholder="financeiro@cliente.com"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-4">
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Plano</label>
-                  <input
-                    value={form.plano_nome}
-                    onChange={(e) => setForm({ ...form, plano_nome: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Valor Mensal (R$)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    required
-                    value={form.valor_mensal}
-                    onChange={(e) => setForm({ ...form, valor_mensal: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Dia Venc.</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="28"
-                    required
-                    value={form.dia_vencimento}
-                    onChange={(e) => setForm({ ...form, dia_vencimento: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Próximo Vencimento</label>
-                  <input
-                    type="date"
-                    required
-                    value={form.proximo_vencimento}
-                    onChange={(e) => setForm({ ...form, proximo_vencimento: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Tolerância (dias)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="60"
-                    value={form.dias_tolerancia}
-                    onChange={(e) => setForm({ ...form, dias_tolerancia: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Status Inicial</label>
-                  <select
-                    value={form.status}
-                    onChange={(e) => setForm({ ...form, status: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalAberto(false);
+                      setResultadoProvisionamento(null);
+                    }}
+                    className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    <option value="ATIVA">Ativa</option>
-                    <option value="ISENTA">Isenta</option>
-                    <option value="SUSPENSA">Suspensa</option>
-                  </select>
+                    Fechar
+                  </button>
+                  <Link
+                    href={`/sistemas/${resultadoProvisionamento.sistemaId}`}
+                    className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    Abrir Sistema →
+                  </Link>
                 </div>
               </div>
+            ) : (
+              <>
+                {erroForm && (
+                  <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-700">
+                    {erroForm}
+                  </div>
+                )}
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Observações</label>
-                <textarea
-                  rows={2}
-                  value={form.observacoes}
-                  onChange={(e) => setForm({ ...form, observacoes: e.target.value })}
-                  placeholder="Anotações internas sobre esta instalação..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
-                />
-              </div>
+                <form onSubmit={handleCriar} className="space-y-5">
+                  {/* Dados do Cliente/Sistema */}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Nome do Sistema / Instância *
+                      </label>
+                      <input
+                        required
+                        value={form.nome}
+                        onChange={(e) => handleNomeChange(e.target.value)}
+                        placeholder="Ex: AtendeAí — Loja Centro"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">
+                        Cliente / Empresa *
+                      </label>
+                      <input
+                        required
+                        value={form.cliente_nome}
+                        onChange={(e) => setForm({ ...form, cliente_nome: e.target.value })}
+                        placeholder="Ex: Comercial Silva Ltda"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                  </div>
 
-              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setModalAberto(false)}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={salvando}
-                  className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-                >
-                  {salvando ? 'Salvando...' : 'Cadastrar Sistema'}
-                </button>
-              </div>
-            </form>
+                  {/* Provisionamento no Servidor */}
+                  <div className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
+                    <div className="flex items-center gap-2 text-indigo-950">
+                      <FolderGit2 className="h-4 w-4 text-indigo-600" />
+                      <h3 className="text-xs font-bold uppercase tracking-wider">
+                        Provisionamento Automático no Servidor
+                      </h3>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Nome da Pasta (em {baseDir}/)
+                        </label>
+                        <div className="flex items-center overflow-hidden rounded-lg border border-slate-300 bg-white focus-within:border-indigo-500">
+                          <span className="border-r border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-xs text-slate-500">
+                            {baseDir}/
+                          </span>
+                          <input
+                            value={form.pasta_nome}
+                            onChange={(e) => {
+                              setPastaEditadaManual(true);
+                              setForm({ ...form, pasta_nome: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '') });
+                            }}
+                            placeholder="lojacentro"
+                            className="w-full px-2.5 py-2 font-mono text-sm outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
+                          <Database className="h-3.5 w-3.5 text-emerald-600" />
+                          Nome do Banco (PostgreSQL)
+                        </label>
+                        <input
+                          value={form.db_nome}
+                          onChange={(e) => {
+                            setDbEditadoManual(true);
+                            setForm({ ...form, db_nome: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') });
+                          }}
+                          placeholder="atendeai_lojacentro"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm outline-none focus:border-indigo-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Repositório Git para Clonar
+                        </label>
+                        <input
+                          value={form.git_repo}
+                          onChange={(e) => setForm({ ...form, git_repo: e.target.value })}
+                          placeholder="Deixe vazio para criar apenas pasta vazia"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-indigo-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
+                          <Globe className="h-3.5 w-3.5 text-indigo-600" />
+                          Domínio / Subdomínio (Nginx)
+                        </label>
+                        <input
+                          value={form.nginx_dominio}
+                          onChange={(e) => handleDominioChange(e.target.value)}
+                          placeholder="lojacentro.netsolutions.com.br"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-2 pt-1 text-xs text-slate-700 sm:grid-cols-2">
+                      <label className="flex items-center gap-2 font-medium">
+                        <input
+                          type="checkbox"
+                          checked={form.criar_pasta}
+                          onChange={(e) => setForm({ ...form, criar_pasta: e.target.checked })}
+                          className="rounded border-slate-300"
+                        />
+                        Criar pasta + clonar Git + gerar config.php
+                      </label>
+                      <label className="flex items-center gap-2 font-medium">
+                        <input
+                          type="checkbox"
+                          checked={form.criar_db}
+                          onChange={(e) => setForm({ ...form, criar_db: e.target.checked })}
+                          className="rounded border-slate-300"
+                        />
+                        Criar banco PostgreSQL automaticamente
+                      </label>
+                      <label className="flex items-center gap-2 font-medium">
+                        <input
+                          type="checkbox"
+                          disabled={!form.criar_db}
+                          checked={form.criar_db && form.importar_sql}
+                          onChange={(e) => setForm({ ...form, importar_sql: e.target.checked })}
+                          className="rounded border-slate-300"
+                        />
+                        Importar estruturadb.sql + migrations no banco
+                      </label>
+                      <label className="flex items-center gap-2 font-medium">
+                        <input
+                          type="checkbox"
+                          checked={form.criar_nginx}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              criar_nginx: e.target.checked,
+                              executar_certbot: e.target.checked ? form.executar_certbot : false,
+                            })
+                          }
+                          className="rounded border-slate-300"
+                        />
+                        Gerar VirtualHost no Nginx e recarregar
+                      </label>
+                      {form.criar_nginx && (
+                        <label className="flex items-center gap-2 font-semibold text-indigo-700 sm:col-span-2">
+                          <input
+                            type="checkbox"
+                            checked={form.executar_certbot}
+                            onChange={(e) => setForm({ ...form, executar_certbot: e.target.checked })}
+                            className="rounded border-indigo-400"
+                          />
+                          Emitir HTTPS via Certbot automaticamente (o DNS do subdomínio já precisa estar apontado)
+                        </label>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Contatos */}
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Tipo de Sistema</label>
+                      <input
+                        value={form.tipo_sistema}
+                        onChange={(e) => setForm({ ...form, tipo_sistema: e.target.value })}
+                        placeholder="AtendeAí"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">CNPJ / CPF</label>
+                      <input
+                        value={form.cnpj_cpf}
+                        onChange={(e) => setForm({ ...form, cnpj_cpf: e.target.value })}
+                        placeholder="00.000.000/0001-00"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">WhatsApp</label>
+                      <input
+                        value={form.whatsapp}
+                        onChange={(e) => setForm({ ...form, whatsapp: e.target.value })}
+                        placeholder="(11) 99999-9999"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">URL do Sistema</label>
+                      <input
+                        value={form.url_sistema}
+                        onChange={(e) => setForm({ ...form, url_sistema: e.target.value })}
+                        placeholder="https://cliente.netsolutions.com.br"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">E-mail de Contato</label>
+                      <input
+                        type="email"
+                        value={form.email_contato}
+                        onChange={(e) => setForm({ ...form, email_contato: e.target.value })}
+                        placeholder="financeiro@cliente.com"
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Plano & Vencimento */}
+                  <div className="grid gap-4 sm:grid-cols-4">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Plano</label>
+                      <input
+                        value={form.plano_nome}
+                        onChange={(e) => setForm({ ...form, plano_nome: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Valor Mensal (R$)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        required
+                        value={form.valor_mensal}
+                        onChange={(e) => setForm({ ...form, valor_mensal: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Dia Venc.</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="28"
+                        required
+                        value={form.dia_vencimento}
+                        onChange={(e) => setForm({ ...form, dia_vencimento: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Próximo Vencimento</label>
+                      <input
+                        type="date"
+                        required
+                        value={form.proximo_vencimento}
+                        onChange={(e) => setForm({ ...form, proximo_vencimento: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Tolerância (dias)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="60"
+                        value={form.dias_tolerancia}
+                        onChange={(e) => setForm({ ...form, dias_tolerancia: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Status Inicial</label>
+                      <select
+                        value={form.status}
+                        onChange={(e) => setForm({ ...form, status: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                      >
+                        <option value="ATIVA">Ativa</option>
+                        <option value="ISENTA">Isenta</option>
+                        <option value="SUSPENSA">Suspensa</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Observações</label>
+                    <textarea
+                      rows={2}
+                      value={form.observacoes}
+                      onChange={(e) => setForm({ ...form, observacoes: e.target.value })}
+                      placeholder="Anotações internas sobre esta instalação..."
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-500"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                    <button
+                      type="button"
+                      onClick={() => setModalAberto(false)}
+                      className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={salvando}
+                      className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                    >
+                      {salvando ? 'Provisionando e salvando...' : 'Cadastrar & Provisionar'}
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
           </div>
         </div>
       )}
