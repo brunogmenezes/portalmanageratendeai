@@ -1,5 +1,5 @@
 import { query } from './db';
-import { consultarCobrancaPixEfi, criarCobrancaPixEfi, getEfiConfig } from './efi';
+import { consultarCobrancaPixEfi, criarCobrancaPixEfi, getEfiConfig, revogarCobrancaPixEfi } from './efi';
 import {
   SistemaRow,
   calcularReferenciaMensalidade,
@@ -135,4 +135,120 @@ export async function sincronizarStatusPixPorTxid(txid: string) {
   }
 
   return { pago: false, confirmadoAgora: false, pagamento, statusEfi: efiStatus.status };
+}
+
+/**
+ * Revoga uma cobrança Pix pendente diretamente na Efí Bank e marca como CANCELADO.
+ */
+export async function revogarCobrancaPix(params: { id: number; adminId?: number | null }) {
+  const pagRes = await query('SELECT * FROM public.pagamentos WHERE id = $1 LIMIT 1', [params.id]);
+  if (pagRes.rowCount === 0) {
+    throw new Error('Cobrança não encontrada.');
+  }
+
+  const pagamento = pagRes.rows[0];
+  const statusAtual = String(pagamento.status || '').toUpperCase();
+
+  if (statusAtual === 'PAGO') {
+    throw new Error('Não é possível revogar um pagamento já confirmado.');
+  }
+
+  let revogadoNaEfi = false;
+  let avisoEfi: string | null = null;
+  let payloadRetorno: Record<string, unknown> | null = null;
+
+  if (pagamento.metodo === 'PIX_EFI' && pagamento.txid && statusAtual === 'PENDENTE') {
+    try {
+      const resEfi = await revogarCobrancaPixEfi(String(pagamento.txid));
+      revogadoNaEfi = resEfi.revogadoNaEfi;
+      payloadRetorno = resEfi.raw;
+    } catch (err) {
+      if (err instanceof Error && err.message === 'COBRANCA_JA_PAGA') {
+        await sincronizarStatusPixPorTxid(String(pagamento.txid));
+        throw new Error('Esta cobrança acabou de ser paga na Efí e já foi confirmada automaticamente!');
+      }
+      // Mesmo se a Efí não responder (ex: cobrança antiga/sandbox), encerra localmente com aviso
+      avisoEfi = err instanceof Error ? err.message : 'Não foi possível revogar na Efí; encerrada localmente.';
+    }
+  }
+
+  const upd = await query(
+    `UPDATE public.pagamentos
+     SET status = 'CANCELADO',
+         payload_retorno = COALESCE($2::jsonb, payload_retorno),
+         atualizado_em = CURRENT_TIMESTAMP
+     WHERE id = $1
+     RETURNING *`,
+    [pagamento.id, payloadRetorno ? JSON.stringify(payloadRetorno) : null]
+  );
+
+  await registrarLogSistema(
+    Number(pagamento.sistema_id),
+    'PIX_REVOGADO',
+    {
+      pagamento_id: pagamento.id,
+      txid: pagamento.txid,
+      valor: Number(pagamento.valor),
+      revogado_na_efi: revogadoNaEfi,
+      aviso_efi: avisoEfi,
+    },
+    params.adminId ?? null
+  );
+
+  return {
+    pagamento: upd.rows[0],
+    revogadoNaEfi,
+    avisoEfi,
+  };
+}
+
+/**
+ * Exclui uma cobrança não paga (se ainda estiver pendente na Efí, revoga primeiro).
+ */
+export async function excluirCobrancaPagamento(params: { id: number; adminId?: number | null }) {
+  const pagRes = await query('SELECT * FROM public.pagamentos WHERE id = $1 LIMIT 1', [params.id]);
+  if (pagRes.rowCount === 0) {
+    throw new Error('Cobrança não encontrada.');
+  }
+
+  const pagamento = pagRes.rows[0];
+  const statusAtual = String(pagamento.status || '').toUpperCase();
+
+  if (statusAtual === 'PAGO') {
+    throw new Error('Não é possível excluir um pagamento já confirmado.');
+  }
+
+  let revogadoNaEfi = false;
+  if (pagamento.metodo === 'PIX_EFI' && pagamento.txid && statusAtual === 'PENDENTE') {
+    try {
+      const resEfi = await revogarCobrancaPixEfi(String(pagamento.txid));
+      revogadoNaEfi = resEfi.revogadoNaEfi;
+    } catch (err) {
+      if (err instanceof Error && err.message === 'COBRANCA_JA_PAGA') {
+        await sincronizarStatusPixPorTxid(String(pagamento.txid));
+        throw new Error('Esta cobrança acabou de ser paga na Efí e não pode ser excluída!');
+      }
+      // Prossegue com exclusão local caso já esteja expirada/inexistente na Efí
+    }
+  }
+
+  await query('DELETE FROM public.pagamentos WHERE id = $1', [pagamento.id]);
+
+  await registrarLogSistema(
+    Number(pagamento.sistema_id),
+    'PAGAMENTO_EXCLUIDO',
+    {
+      pagamento_id: pagamento.id,
+      txid: pagamento.txid,
+      status_anterior: statusAtual,
+      valor: Number(pagamento.valor),
+      revogado_na_efi: revogadoNaEfi,
+    },
+    params.adminId ?? null
+  );
+
+  return {
+    excluido: true,
+    revogadoNaEfi,
+  };
 }

@@ -314,3 +314,53 @@ export async function consultarCobrancaPixEfi(txid: string): Promise<{
     raw: data,
   };
 }
+
+/**
+ * Revoga uma cobrança Pix ativa diretamente na Efí Bank (status REMOVIDA_PELO_USUARIO_RECEBEDOR).
+ * Impede que o cliente pague um QR Code já encerrado.
+ */
+export async function revogarCobrancaPixEfi(txid: string): Promise<{
+  revogadoNaEfi: boolean;
+  statusEfi: string;
+  raw: Record<string, unknown>;
+}> {
+  const cfg = getEfiConfig();
+  const token = await autenticarEfi(cfg);
+
+  const res = await efiRequest(
+    cfg,
+    'PATCH',
+    `/v2/cob/${encodeURIComponent(txid)}`,
+    { status: 'REMOVIDA_PELO_USUARIO_RECEBEDOR' },
+    {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    }
+  );
+
+  if (res.statusCode >= 200 && res.statusCode < 300) {
+    return {
+      revogadoNaEfi: true,
+      statusEfi: String(res.data.status || 'REMOVIDA_PELO_USUARIO_RECEBEDOR').toUpperCase(),
+      raw: res.data,
+    };
+  }
+
+  // Se falhar o PATCH (ex: cobrança já expirada, já removida ou já paga), consulta o estado real
+  try {
+    const atual = await consultarCobrancaPixEfi(txid);
+    if (atual.pago) {
+      throw new Error('COBRANCA_JA_PAGA');
+    }
+    return {
+      revogadoNaEfi: atual.status === 'REMOVIDA_PELO_USUARIO_RECEBEDOR' || atual.status === 'REMOVIDA_PELO_PSP',
+      statusEfi: atual.status,
+      raw: atual.raw,
+    };
+  } catch (err) {
+    if (err instanceof Error && err.message === 'COBRANCA_JA_PAGA') {
+      throw err;
+    }
+    throw new Error(`Erro ao revogar cobrança na Efí: ${extractEfiError(res.data, res.statusCode)}`);
+  }
+}

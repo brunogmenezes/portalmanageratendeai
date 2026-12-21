@@ -90,6 +90,10 @@ export default function SistemaDetailPage() {
   const [busy, setBusy] = useState(false);
 
   const [pixModal, setPixModal] = useState<PagamentoRow | null>(null);
+  const [confirmPagModal, setConfirmPagModal] = useState<{
+    tipo: 'revogar' | 'excluir';
+    item: PagamentoRow;
+  } | null>(null);
   const [manualModal, setManualModal] = useState(false);
   const [manualForm, setManualForm] = useState({ valor: '', observacoes: '', renovar: true });
   const [provOpts, setProvOpts] = useState({
@@ -272,6 +276,43 @@ export default function SistemaDetailPage() {
         data.pago
           ? 'Pagamento Pix confirmado! Assinatura renovada automaticamente.'
           : `Status atual na Efí: ${data.statusEfi || data.pagamento?.status || 'PENDENTE'}.`
+      );
+      await carregar();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmarAcaoPagamento() {
+    if (!confirmPagModal) return;
+    const { tipo, item } = confirmPagModal;
+    setBusy(true);
+    try {
+      const res =
+        tipo === 'revogar'
+          ? await fetch(`/api/admin/financeiro/item/${item.id}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ acao: 'revogar' }),
+            })
+          : await fetch(`/api/admin/financeiro/item/${item.id}`, {
+              method: 'DELETE',
+            });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        notify('erro', data.erro || 'Não foi possível concluir a ação.');
+        return;
+      }
+      setConfirmPagModal(null);
+      notify(
+        'ok',
+        tipo === 'revogar'
+          ? data.revogadoNaEfi
+            ? 'Código Pix revogado diretamente na Efí Bank e cobrança encerrada!'
+            : 'Cobrança encerrada e marcada como cancelada.'
+          : data.revogadoNaEfi
+            ? 'Código Pix revogado na Efí e cobrança excluída.'
+            : 'Cobrança excluída do histórico.'
       );
       await carregar();
     } finally {
@@ -770,23 +811,46 @@ define('MANAGER_API_KEY', '${sistema.api_key}');`;
                       {p.pago_em ? `Pago em ${formatDateTimeBR(p.pago_em)}` : `Criado em ${formatDateTimeBR(p.criado_em)}`}
                     </td>
                     <td className="px-5 py-3 text-right">
-                      <div className="flex justify-end gap-2">
+                      <div className="flex flex-wrap justify-end gap-2">
                         {p.pix_copia_cola && p.status === 'PENDENTE' && (
                           <>
                             <button
                               onClick={() => setPixModal(p)}
-                              className="text-xs font-semibold text-indigo-600 hover:underline"
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"
                             >
-                              Ver QR
+                              <QrCode className="h-3.5 w-3.5" />
+                              QR
                             </button>
                             <button
                               disabled={busy}
                               onClick={() => handleSincronizarPix(p.txid)}
-                              className="text-xs font-semibold text-emerald-600 hover:underline"
+                              className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
                             >
+                              <RefreshCw className="h-3.5 w-3.5" />
                               Verificar Efí
                             </button>
                           </>
+                        )}
+                        {p.status === 'PENDENTE' && (
+                          <button
+                            disabled={busy}
+                            onClick={() => setConfirmPagModal({ tipo: 'revogar', item: p })}
+                            title="Revogar código Pix na Efí e encerrar cobrança"
+                            className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                            Revogar Pix
+                          </button>
+                        )}
+                        {p.status !== 'PAGO' && (
+                          <button
+                            disabled={busy}
+                            onClick={() => setConfirmPagModal({ tipo: 'excluir', item: p })}
+                            title="Excluir cobrança"
+                            className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         )}
                       </div>
                     </td>
@@ -933,6 +997,72 @@ define('MANAGER_API_KEY', '${sistema.api_key}');`;
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Confirmar Revogação / Exclusão de Cobrança */}
+      {confirmPagModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-3 flex items-start gap-3">
+              <div
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                  confirmPagModal.tipo === 'revogar'
+                    ? 'bg-amber-100 text-amber-700'
+                    : 'bg-rose-100 text-rose-700'
+                }`}
+              >
+                {confirmPagModal.tipo === 'revogar' ? (
+                  <Ban className="h-5 w-5" />
+                ) : (
+                  <Trash2 className="h-5 w-5" />
+                )}
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  {confirmPagModal.tipo === 'revogar' ? 'Revogar Código Pix?' : 'Excluir Cobrança?'}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  Ref. {confirmPagModal.item.referencia} · {formatBRL(confirmPagModal.item.valor)}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-sm text-slate-600">
+              {confirmPagModal.tipo === 'revogar'
+                ? 'Esta cobrança será cancelada diretamente na Efí Bank e o QR Code deixará de aceitar pagamentos imediatamente.'
+                : confirmPagModal.item.status === 'PENDENTE'
+                  ? 'A cobrança será revogada na Efí Bank (encerrando o QR Code) e removida permanentemente do histórico.'
+                  : 'Este registro será removido permanentemente do histórico de pagamentos.'}
+            </p>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmPagModal(null)}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleConfirmarAcaoPagamento}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-60 ${
+                  confirmPagModal.tipo === 'revogar'
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-rose-600 hover:bg-rose-700'
+                }`}
+              >
+                {busy
+                  ? 'Processando...'
+                  : confirmPagModal.tipo === 'revogar'
+                    ? 'Sim, revogar Pix'
+                    : 'Sim, excluir'}
+              </button>
+            </div>
           </div>
         </div>
       )}

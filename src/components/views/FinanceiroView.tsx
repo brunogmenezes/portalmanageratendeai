@@ -3,12 +3,14 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import {
+  Ban,
   CheckCircle2,
   Clock,
   Copy,
   CreditCard,
   QrCode,
   RefreshCw,
+  Trash2,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -52,8 +54,13 @@ export default function FinanceiroPage() {
   const [statusFiltro, setStatusFiltro] = useState('');
   const [loading, setLoading] = useState(true);
   const [syncTxid, setSyncTxid] = useState('');
+  const [actionId, setActionId] = useState<number | null>(null);
   const [aviso, setAviso] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
   const [qrModal, setQrModal] = useState<PagamentoItem | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{
+    tipo: 'revogar' | 'excluir';
+    item: PagamentoItem;
+  } | null>(null);
   const [copiado, setCopiado] = useState(false);
 
   async function carregar() {
@@ -97,6 +104,49 @@ export default function FinanceiroPage() {
       await carregar();
     } finally {
       setSyncTxid('');
+    }
+  }
+
+  async function executarAcaoConfirmada() {
+    if (!confirmModal) return;
+    const { tipo, item } = confirmModal;
+    setActionId(item.id);
+    setAviso(null);
+    try {
+      const res =
+        tipo === 'revogar'
+          ? await fetch(`/api/admin/financeiro/item/${item.id}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ acao: 'revogar' }),
+            })
+          : await fetch(`/api/admin/financeiro/item/${item.id}`, {
+              method: 'DELETE',
+            });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setAviso({ tipo: 'erro', texto: data.erro || 'Não foi possível concluir a ação.' });
+        return;
+      }
+      if (tipo === 'revogar') {
+        setAviso({
+          tipo: 'ok',
+          texto: data.revogadoNaEfi
+            ? 'Código Pix revogado diretamente na Efí Bank e cobrança encerrada!'
+            : 'Cobrança encerrada e marcada como cancelada.',
+        });
+      } else {
+        setAviso({
+          tipo: 'ok',
+          texto: data.revogadoNaEfi
+            ? 'Código Pix revogado na Efí e cobrança excluída do histórico.'
+            : 'Cobrança excluída do histórico com sucesso.',
+        });
+      }
+      setConfirmModal(null);
+      await carregar();
+    } finally {
+      setActionId(null);
     }
   }
 
@@ -224,7 +274,7 @@ export default function FinanceiroPage() {
                       {p.pago_em ? formatDateTimeBR(p.pago_em) : formatDateTimeBR(p.criado_em)}
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      <div className="flex justify-end gap-2">
+                      <div className="flex flex-wrap justify-end gap-1.5">
                         {p.pix_copia_cola && p.status === 'PENDENTE' && (
                           <button
                             onClick={() => {
@@ -245,6 +295,27 @@ export default function FinanceiroPage() {
                           >
                             <RefreshCw className={`h-3.5 w-3.5 ${syncTxid === p.txid ? 'animate-spin' : ''}`} />
                             Consultar Efí
+                          </button>
+                        )}
+                        {p.status === 'PENDENTE' && (
+                          <button
+                            disabled={actionId === p.id}
+                            onClick={() => setConfirmModal({ tipo: 'revogar', item: p })}
+                            title="Revogar QR Code Pix na Efí e encerrar cobrança"
+                            className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                            Revogar Pix
+                          </button>
+                        )}
+                        {p.status !== 'PAGO' && (
+                          <button
+                            disabled={actionId === p.id}
+                            onClick={() => setConfirmModal({ tipo: 'excluir', item: p })}
+                            title="Excluir cobrança"
+                            className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}
                       </div>
@@ -298,6 +369,73 @@ export default function FinanceiroPage() {
               <Copy className="h-3.5 w-3.5" />
               {copiado ? 'Código Pix copiado!' : 'Copiar Pix Copia e Cola'}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Confirmar Revogação / Exclusão */}
+      {confirmModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-3 flex items-start gap-3">
+              <div
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                  confirmModal.tipo === 'revogar'
+                    ? 'bg-amber-100 text-amber-700'
+                    : 'bg-rose-100 text-rose-700'
+                }`}
+              >
+                {confirmModal.tipo === 'revogar' ? (
+                  <Ban className="h-5 w-5" />
+                ) : (
+                  <Trash2 className="h-5 w-5" />
+                )}
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  {confirmModal.tipo === 'revogar' ? 'Revogar Código Pix?' : 'Excluir Cobrança?'}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  {confirmModal.item.sistema_nome} · Ref. {confirmModal.item.referencia} ·{' '}
+                  {formatBRL(confirmModal.item.valor)}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-sm text-slate-600">
+              {confirmModal.tipo === 'revogar'
+                ? 'Esta cobrança será cancelada diretamente na Efí Bank e o QR Code deixará de aceitar pagamentos imediatamente.'
+                : confirmModal.item.status === 'PENDENTE'
+                  ? 'A cobrança será revogada na Efí Bank (encerrando o QR Code) e removida permanentemente do histórico.'
+                  : 'Este registro será removido permanentemente do histórico de pagamentos.'}
+            </p>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={actionId !== null}
+                onClick={() => setConfirmModal(null)}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={actionId !== null}
+                onClick={executarAcaoConfirmada}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-60 ${
+                  confirmModal.tipo === 'revogar'
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-rose-600 hover:bg-rose-700'
+                }`}
+              >
+                {actionId !== null
+                  ? 'Processando...'
+                  : confirmModal.tipo === 'revogar'
+                    ? 'Sim, revogar Pix'
+                    : 'Sim, excluir'}
+              </button>
+            </div>
           </div>
         </div>
       )}
