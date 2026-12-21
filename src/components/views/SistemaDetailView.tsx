@@ -22,6 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { LicencaBadge, PagamentoBadge } from '@/components/StatusBadge';
+import { ConfirmModal } from '@/components/ConfirmModal';
 import { formatBRL, formatDateBR, formatDateTimeBR } from '@/lib/format';
 
 interface SistemaDetail {
@@ -94,6 +95,7 @@ export default function SistemaDetailPage() {
     tipo: 'revogar' | 'excluir';
     item: PagamentoRow;
   } | null>(null);
+  const [confirmSistemaModal, setConfirmSistemaModal] = useState<'excluir' | 'regenerar_key' | null>(null);
   const [manualModal, setManualModal] = useState(false);
   const [manualForm, setManualForm] = useState({ valor: '', observacoes: '', renovar: true });
   const [provOpts, setProvOpts] = useState({
@@ -353,17 +355,26 @@ export default function SistemaDetailPage() {
     }
   }
 
-  async function handleExcluir() {
-    if (!confirm(`Tem certeza que deseja excluir o sistema "${sistema?.nome}" e todo seu histórico?`)) return;
+  async function executarExcluirSistema() {
     setBusy(true);
     try {
       const res = await fetch(`/api/admin/sistemas/${id}`, { method: 'DELETE' });
       if (res.ok) {
+        setConfirmSistemaModal(null);
         router.push('/sistemas');
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setConfirmSistemaModal(null);
+        notify('erro', data.erro || 'Não foi possível excluir o sistema.');
       }
     } finally {
       setBusy(false);
     }
+  }
+
+  async function executarRegenerarKey() {
+    setConfirmSistemaModal(null);
+    await acaoRapida({ acao: 'regenerar_api_key' }, 'Nova API Key gerada com sucesso.');
   }
 
   if (loading && !sistema) {
@@ -483,11 +494,7 @@ define('MANAGER_API_KEY', '${sistema.api_key}');`;
             </button>
             <button
               disabled={busy}
-              onClick={() => {
-                if (confirm('Gerar nova API Key? A chave antiga deixará de funcionar imediatamente.')) {
-                  acaoRapida({ acao: 'regenerar_api_key' }, 'Nova API Key gerada.');
-                }
-              }}
+              onClick={() => setConfirmSistemaModal('regenerar_key')}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -890,7 +897,7 @@ define('MANAGER_API_KEY', '${sistema.api_key}');`;
           </p>
           <button
             disabled={busy}
-            onClick={handleExcluir}
+            onClick={() => setConfirmSistemaModal('excluir')}
             className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -1002,70 +1009,60 @@ define('MANAGER_API_KEY', '${sistema.api_key}');`;
       )}
 
       {/* Modal Confirmar Revogação / Exclusão de Cobrança */}
-      {confirmPagModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="mb-3 flex items-start gap-3">
-              <div
-                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
-                  confirmPagModal.tipo === 'revogar'
-                    ? 'bg-amber-100 text-amber-700'
-                    : 'bg-rose-100 text-rose-700'
-                }`}
-              >
-                {confirmPagModal.tipo === 'revogar' ? (
-                  <Ban className="h-5 w-5" />
-                ) : (
-                  <Trash2 className="h-5 w-5" />
-                )}
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  {confirmPagModal.tipo === 'revogar' ? 'Revogar Código Pix?' : 'Excluir Cobrança?'}
-                </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  Ref. {confirmPagModal.item.referencia} · {formatBRL(confirmPagModal.item.valor)}
-                </p>
-              </div>
-            </div>
+      <ConfirmModal
+        open={Boolean(confirmPagModal)}
+        tone={confirmPagModal?.tipo === 'revogar' ? 'warning' : 'danger'}
+        icon={confirmPagModal?.tipo === 'revogar' ? 'ban' : 'trash'}
+        title={confirmPagModal?.tipo === 'revogar' ? 'Revogar Código Pix?' : 'Excluir Cobrança?'}
+        subtitle={
+          confirmPagModal
+            ? `Ref. ${confirmPagModal.item.referencia} · ${formatBRL(confirmPagModal.item.valor)}`
+            : undefined
+        }
+        description={
+          confirmPagModal?.tipo === 'revogar'
+            ? 'Esta cobrança será cancelada diretamente na Efí Bank e o QR Code deixará de aceitar pagamentos imediatamente.'
+            : confirmPagModal?.item.status === 'PENDENTE'
+              ? 'A cobrança será revogada na Efí Bank (encerrando o QR Code) e removida permanentemente do histórico.'
+              : 'Este registro será removido permanentemente do histórico de pagamentos.'
+        }
+        confirmLabel={confirmPagModal?.tipo === 'revogar' ? 'Sim, revogar Pix' : 'Sim, excluir'}
+        loading={busy}
+        onConfirm={handleConfirmarAcaoPagamento}
+        onCancel={() => setConfirmPagModal(null)}
+      />
 
-            <p className="text-sm text-slate-600">
-              {confirmPagModal.tipo === 'revogar'
-                ? 'Esta cobrança será cancelada diretamente na Efí Bank e o QR Code deixará de aceitar pagamentos imediatamente.'
-                : confirmPagModal.item.status === 'PENDENTE'
-                  ? 'A cobrança será revogada na Efí Bank (encerrando o QR Code) e removida permanentemente do histórico.'
-                  : 'Este registro será removido permanentemente do histórico de pagamentos.'}
-            </p>
+      {/* Modal Confirmar Exclusão de Sistema / Regeneração de API Key */}
+      <ConfirmModal
+        open={confirmSistemaModal === 'excluir'}
+        tone="danger"
+        icon="trash"
+        title="Excluir Sistema?"
+        subtitle={`${sistema.nome} · ${sistema.cliente_nome}`}
+        description={
+          <>
+            Tem certeza que deseja excluir permanentemente o sistema{' '}
+            <strong className="text-slate-900">{sistema.nome}</strong>? Todos os pagamentos, logs e conversas de suporte vinculados serão removidos e a chave de licença deixará de funcionar imediatamente.
+          </>
+        }
+        confirmLabel="Sim, excluir sistema"
+        loading={busy}
+        onConfirm={executarExcluirSistema}
+        onCancel={() => setConfirmSistemaModal(null)}
+      />
 
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setConfirmPagModal(null)}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleConfirmarAcaoPagamento}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-60 ${
-                  confirmPagModal.tipo === 'revogar'
-                    ? 'bg-amber-600 hover:bg-amber-700'
-                    : 'bg-rose-600 hover:bg-rose-700'
-                }`}
-              >
-                {busy
-                  ? 'Processando...'
-                  : confirmPagModal.tipo === 'revogar'
-                    ? 'Sim, revogar Pix'
-                    : 'Sim, excluir'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={confirmSistemaModal === 'regenerar_key'}
+        tone="warning"
+        icon="key"
+        title="Regenerar API Key?"
+        subtitle={sistema.nome}
+        description="Uma nova chave será gerada agora e a chave antiga será revogada imediatamente. Você precisará informar a nova chave na tela Minha Assinatura do sistema cliente."
+        confirmLabel="Sim, gerar nova chave"
+        loading={busy}
+        onConfirm={executarRegenerarKey}
+        onCancel={() => setConfirmSistemaModal(null)}
+      />
     </div>
   );
 }

@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { PagamentoBadge } from '@/components/StatusBadge';
+import { ConfirmModal } from '@/components/ConfirmModal';
 import { formatBRL, formatDateTimeBR } from '@/lib/format';
 
 interface PagamentoItem {
@@ -374,71 +375,28 @@ export default function FinanceiroPage() {
       )}
 
       {/* Modal Confirmar Revogação / Exclusão */}
-      {confirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-            <div className="mb-3 flex items-start gap-3">
-              <div
-                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
-                  confirmModal.tipo === 'revogar'
-                    ? 'bg-amber-100 text-amber-700'
-                    : 'bg-rose-100 text-rose-700'
-                }`}
-              >
-                {confirmModal.tipo === 'revogar' ? (
-                  <Ban className="h-5 w-5" />
-                ) : (
-                  <Trash2 className="h-5 w-5" />
-                )}
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  {confirmModal.tipo === 'revogar' ? 'Revogar Código Pix?' : 'Excluir Cobrança?'}
-                </h3>
-                <p className="mt-1 text-xs text-slate-500">
-                  {confirmModal.item.sistema_nome} · Ref. {confirmModal.item.referencia} ·{' '}
-                  {formatBRL(confirmModal.item.valor)}
-                </p>
-              </div>
-            </div>
-
-            <p className="text-sm text-slate-600">
-              {confirmModal.tipo === 'revogar'
-                ? 'Esta cobrança será cancelada diretamente na Efí Bank e o QR Code deixará de aceitar pagamentos imediatamente.'
-                : confirmModal.item.status === 'PENDENTE'
-                  ? 'A cobrança será revogada na Efí Bank (encerrando o QR Code) e removida permanentemente do histórico.'
-                  : 'Este registro será removido permanentemente do histórico de pagamentos.'}
-            </p>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={actionId !== null}
-                onClick={() => setConfirmModal(null)}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={actionId !== null}
-                onClick={executarAcaoConfirmada}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:opacity-60 ${
-                  confirmModal.tipo === 'revogar'
-                    ? 'bg-amber-600 hover:bg-amber-700'
-                    : 'bg-rose-600 hover:bg-rose-700'
-                }`}
-              >
-                {actionId !== null
-                  ? 'Processando...'
-                  : confirmModal.tipo === 'revogar'
-                    ? 'Sim, revogar Pix'
-                    : 'Sim, excluir'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={Boolean(confirmModal)}
+        tone={confirmModal?.tipo === 'revogar' ? 'warning' : 'danger'}
+        icon={confirmModal?.tipo === 'revogar' ? 'ban' : 'trash'}
+        title={confirmModal?.tipo === 'revogar' ? 'Revogar Código Pix?' : 'Excluir Cobrança?'}
+        subtitle={
+          confirmModal
+            ? `${confirmModal.item.sistema_nome} · Ref. ${confirmModal.item.referencia} · ${formatBRL(confirmModal.item.valor)}`
+            : undefined
+        }
+        description={
+          confirmModal?.tipo === 'revogar'
+            ? 'Esta cobrança será cancelada diretamente na Efí Bank e o QR Code deixará de aceitar pagamentos imediatamente.'
+            : confirmModal?.item.status === 'PENDENTE'
+              ? 'A cobrança será revogada na Efí Bank (encerrando o QR Code) e removida permanentemente do histórico.'
+              : 'Este registro será removido permanentemente do histórico de pagamentos.'
+        }
+        confirmLabel={confirmModal?.tipo === 'revogar' ? 'Sim, revogar Pix' : 'Sim, excluir'}
+        loading={actionId !== null}
+        onConfirm={executarAcaoConfirmada}
+        onCancel={() => setConfirmModal(null)}
+      />
     </div>
   );
 }
