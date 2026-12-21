@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateSistemaRequest } from '@/lib/api-auth';
 import { query, withTransaction } from '@/lib/db';
+import { notificarNovaMensagemSuporte } from '@/lib/evolution';
 import { salvarAnexoSuporte } from '@/lib/uploads';
 
 export async function OPTIONS() {
@@ -128,6 +129,13 @@ export async function POST(req: NextRequest) {
       );
 
       return ins.rows[0];
+    });
+
+    // Dispara notificação WhatsApp via Evolution API em background (sem expor conteúdo da mensagem)
+    void notificarNovaMensagemSuporte({
+      sistemaNome: auth.sistema.nome,
+      usuarioNome,
+      novaConversa: false,
     });
 
     return NextResponse.json({ ok: true, mensagem }, { status: 201 });
