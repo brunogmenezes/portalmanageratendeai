@@ -43,7 +43,7 @@ export function getEfiConfig(): EfiConfig {
     certificadoSenha: process.env.EFI_CERTIFICADO_SENHA || '',
     chavePix: (process.env.EFI_CHAVE_PIX || '').trim(),
     webhookToken: (process.env.EFI_WEBHOOK_TOKEN || '').trim(),
-    expiracaoPix: Math.max(300, Number(process.env.EFI_EXPIRACAO_PIX || 3600)),
+    expiracaoPix: Math.max(300, Number(process.env.EFI_EXPIRACAO_PIX || 600)),
   };
 }
 

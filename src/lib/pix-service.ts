@@ -30,7 +30,9 @@ export async function gerarOuReutilizarPixParaSistema(params: {
 
   if (!forcarNovo) {
     const existing = await query(
-      `SELECT * FROM public.pagamentos
+      `SELECT *,
+              GREATEST(0, EXTRACT(EPOCH FROM (expira_em - CURRENT_TIMESTAMP))::int) AS segundos_restantes
+       FROM public.pagamentos
        WHERE sistema_id = $1
          AND status = 'PENDENTE'
          AND metodo = 'PIX_EFI'
@@ -62,8 +64,9 @@ export async function gerarOuReutilizarPixParaSistema(params: {
     `INSERT INTO public.pagamentos
        (sistema_id, txid, loc_id, referencia, valor, metodo, status, ambiente,
         pix_copia_cola, qrcode_base64, link_visualizacao, expira_em, payload_retorno)
-     VALUES ($1, $2, $3, $4, $5, 'PIX_EFI', 'PENDENTE', $6, $7, $8, $9, $10::timestamp, $11::jsonb)
-     RETURNING *`,
+     VALUES ($1, $2, $3, $4, $5, 'PIX_EFI', 'PENDENTE', $6, $7, $8, $9, CURRENT_TIMESTAMP + ($10::int * INTERVAL '1 second'), $11::jsonb)
+     RETURNING *,
+               GREATEST(0, EXTRACT(EPOCH FROM (expira_em - CURRENT_TIMESTAMP))::int) AS segundos_restantes`,
     [
       sistema.id,
       res.txid,
@@ -74,7 +77,7 @@ export async function gerarOuReutilizarPixParaSistema(params: {
       res.pix_copia_cola,
       res.qrcode_base64,
       res.link_visualizacao,
-      res.expira_em,
+      cfg.expiracaoPix,
       JSON.stringify(res.raw),
     ]
   );

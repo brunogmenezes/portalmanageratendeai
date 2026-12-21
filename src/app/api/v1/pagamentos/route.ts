@@ -14,7 +14,8 @@ export async function GET(req: NextRequest) {
   try {
     const res = await query(
       `SELECT id, txid, loc_id, e2eid, referencia, valor, metodo, status, ambiente,
-              pix_copia_cola, qrcode_base64, link_visualizacao, expira_em, pago_em, criado_em
+              pix_copia_cola, qrcode_base64, link_visualizacao, expira_em, pago_em, criado_em,
+              GREATEST(0, EXTRACT(EPOCH FROM (expira_em - CURRENT_TIMESTAMP))::int) AS segundos_restantes
        FROM public.pagamentos
        WHERE sistema_id = $1
        ORDER BY criado_em DESC
