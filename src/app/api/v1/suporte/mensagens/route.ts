@@ -146,18 +146,20 @@ export async function POST(req: NextRequest) {
       const preview = conteudo || (anexoNome ? `📎 ${anexoNome}` : 'Anexo enviado');
       // Reabrir automaticamente caso o cliente envie nova mensagem em conversa resolvida
       const novoStatus = convRes.rows[0].status === 'RESOLVIDO' ? 'ABERTO' : convRes.rows[0].status;
+      const usuarioExternoIdFinal =
+        String(convRes.rows[0].usuario_externo_id || '').trim() || usuarioId || null;
 
       await client.query(
         `UPDATE public.suporte_conversas
          SET status = $2,
-             usuario_externo_id = COALESCE(NULLIF(usuario_externo_id, ''), NULLIF($4, '')),
+             usuario_externo_id = $4,
              nao_lidas_admin = nao_lidas_admin + 1,
              nao_lidas_cliente = 0,
              ultima_mensagem_preview = $3,
              ultima_mensagem_em = CURRENT_TIMESTAMP,
-             fechado_em = CASE WHEN $2 = 'ABERTO' THEN NULL ELSE fechado_em END
+             fechado_em = CASE WHEN $2::text = 'ABERTO' THEN NULL ELSE fechado_em END
          WHERE id = $1`,
-        [conversaId, novoStatus, preview.slice(0, 140), usuarioId]
+        [conversaId, novoStatus, preview.slice(0, 140), usuarioExternoIdFinal]
       );
 
       return ins.rows[0];
