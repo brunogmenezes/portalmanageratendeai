@@ -77,6 +77,8 @@ function SuporteContent() {
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastMsgCountRef = useRef(0);
+  const selectedIdRef = useRef<number>(initialConvId);
+  selectedIdRef.current = selectedId;
 
   const selectedConversa = conversas.find((c) => c.id === selectedId) || null;
 
@@ -89,8 +91,8 @@ function SuporteContent() {
     if (data.ok) {
       const list: ConversaResumo[] = data.conversas || [];
       setConversas(list);
-      if (!selectedId && list.length > 0) {
-        setSelectedId(list[0].id);
+      if (list.length > 0) {
+        setSelectedId((prev) => (prev ? prev : list[0].id));
       }
     }
   }
@@ -99,7 +101,7 @@ function SuporteContent() {
     if (!convId) return;
     const res = await fetch(`/api/admin/suporte/conversas/${convId}`, { cache: 'no-store' });
     const data = await res.json();
-    if (data.ok) {
+    if (data.ok && selectedIdRef.current === convId) {
       const list: Mensagem[] = data.mensagens || [];
       setMensagens(list);
       if (list.length !== lastMsgCountRef.current) {
