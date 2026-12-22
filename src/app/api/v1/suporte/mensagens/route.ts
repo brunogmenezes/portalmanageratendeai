@@ -4,6 +4,27 @@ import { query, withTransaction } from '@/lib/db';
 import { notificarNovaMensagemSuporte } from '@/lib/evolution';
 import { salvarAnexoSuporte } from '@/lib/uploads';
 
+let suporteColEnsured = false;
+async function ensureUsuarioExternoIdColumn() {
+  if (suporteColEnsured) return;
+  await query('ALTER TABLE public.suporte_conversas ADD COLUMN IF NOT EXISTS usuario_externo_id VARCHAR(80)');
+  suporteColEnsured = true;
+}
+
+function conversaPertenceAoUsuario(
+  conv: { usuario_externo_id?: string | null; usuario_externo_nome?: string | null },
+  usuarioId: string,
+  usuarioNome: string
+): boolean {
+  if (!usuarioId && !usuarioNome) return true;
+  const convUid = String(conv.usuario_externo_id || '').trim();
+  if (convUid !== '') {
+    return usuarioId !== '' && convUid === usuarioId;
+  }
+  const convNome = String(conv.usuario_externo_nome || '').trim().toLowerCase();
+  return usuarioNome !== '' && convNome === usuarioNome.trim().toLowerCase();
+}
+
 export async function OPTIONS() {
   return new NextResponse(null, { status: 204 });
 }
@@ -13,7 +34,12 @@ export async function GET(req: NextRequest) {
   if ('error' in auth) return auth.error;
 
   try {
+    await ensureUsuarioExternoIdColumn();
+
     const conversaId = Number(req.nextUrl.searchParams.get('conversa_id') || 0);
+    const usuarioId = (req.nextUrl.searchParams.get('usuario_id') || '').trim().slice(0, 80);
+    const usuarioNome = (req.nextUrl.searchParams.get('usuario_nome') || '').trim().slice(0, 120);
+
     if (!Number.isInteger(conversaId) || conversaId <= 0) {
       return NextResponse.json({ ok: false, erro: 'Informe conversa_id válido.' }, { status: 400 });
     }
@@ -22,7 +48,7 @@ export async function GET(req: NextRequest) {
       'SELECT * FROM public.suporte_conversas WHERE id = $1 AND sistema_id = $2 LIMIT 1',
       [conversaId, auth.sistema.id]
     );
-    if (convRes.rowCount === 0) {
+    if (convRes.rowCount === 0 || !conversaPertenceAoUsuario(convRes.rows[0], usuarioId, usuarioNome)) {
       return NextResponse.json({ ok: false, erro: 'Conversa não encontrada.' }, { status: 404 });
     }
 
@@ -63,9 +89,12 @@ export async function POST(req: NextRequest) {
   if ('error' in auth) return auth.error;
 
   try {
+    await ensureUsuarioExternoIdColumn();
+
     const contentType = req.headers.get('content-type') || '';
     let conversaId = 0;
     let conteudo = '';
+    let usuarioId = '';
     let usuarioNome = auth.sistema.cliente_nome || 'Cliente';
     let anexoUrl: string | null = null;
     let anexoNome: string | null = null;
@@ -74,6 +103,7 @@ export async function POST(req: NextRequest) {
       const formData = await req.formData();
       conversaId = Number(formData.get('conversa_id') || 0);
       conteudo = String(formData.get('conteudo') || '').trim();
+      usuarioId = String(formData.get('usuario_id') || '').trim().slice(0, 80);
       usuarioNome = String(formData.get('usuario_nome') || usuarioNome).trim().slice(0, 120);
       const file = formData.get('anexo');
       if (file && file instanceof File && file.size > 0) {
@@ -85,6 +115,7 @@ export async function POST(req: NextRequest) {
       const body = await req.json();
       conversaId = Number(body.conversa_id || 0);
       conteudo = String(body.conteudo || '').trim();
+      usuarioId = String(body.usuario_id || '').trim().slice(0, 80);
       usuarioNome = String(body.usuario_nome || usuarioNome).trim().slice(0, 120);
     }
 
@@ -100,8 +131,8 @@ export async function POST(req: NextRequest) {
         'SELECT * FROM public.suporte_conversas WHERE id = $1 AND sistema_id = $2 FOR UPDATE',
         [conversaId, auth.sistema.id]
       );
-      if (convRes.rowCount === 0) {
-        throw new Error('Conversa não encontrada para este sistema.');
+      if (convRes.rowCount === 0 || !conversaPertenceAoUsuario(convRes.rows[0], usuarioId, usuarioNome)) {
+        throw new Error('Conversa não encontrada para este usuário.');
       }
 
       const ins = await client.query(
@@ -119,13 +150,14 @@ export async function POST(req: NextRequest) {
       await client.query(
         `UPDATE public.suporte_conversas
          SET status = $2,
+             usuario_externo_id = COALESCE(NULLIF(usuario_externo_id, ''), NULLIF($4, '')),
              nao_lidas_admin = nao_lidas_admin + 1,
              nao_lidas_cliente = 0,
              ultima_mensagem_preview = $3,
              ultima_mensagem_em = CURRENT_TIMESTAMP,
              fechado_em = CASE WHEN $2 = 'ABERTO' THEN NULL ELSE fechado_em END
          WHERE id = $1`,
-        [conversaId, novoStatus, preview.slice(0, 140)]
+        [conversaId, novoStatus, preview.slice(0, 140), usuarioId]
       );
 
       return ins.rows[0];

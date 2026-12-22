@@ -109,6 +109,7 @@ CREATE TABLE IF NOT EXISTS public.suporte_conversas (
     id SERIAL PRIMARY KEY,
     sistema_id INT NOT NULL REFERENCES public.sistemas(id) ON DELETE CASCADE,
     assunto VARCHAR(160) NOT NULL DEFAULT 'Atendimento Geral',
+    usuario_externo_id VARCHAR(80),
     usuario_externo_nome VARCHAR(120) NOT NULL DEFAULT 'Cliente',
     usuario_externo_email VARCHAR(150),
     status VARCHAR(25) NOT NULL DEFAULT 'ABERTO',
@@ -120,6 +121,8 @@ CREATE TABLE IF NOT EXISTS public.suporte_conversas (
     criado_em TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     fechado_em TIMESTAMP WITHOUT TIME ZONE
 );
+
+ALTER TABLE public.suporte_conversas ADD COLUMN IF NOT EXISTS usuario_externo_id VARCHAR(80);
 
 CREATE INDEX IF NOT EXISTS idx_suporte_conversas_sistema ON public.suporte_conversas (sistema_id);
 CREATE INDEX IF NOT EXISTS idx_suporte_conversas_status ON public.suporte_conversas (status);
