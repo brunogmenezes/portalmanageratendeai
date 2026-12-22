@@ -157,9 +157,9 @@ export async function POST(req: NextRequest) {
              nao_lidas_cliente = 0,
              ultima_mensagem_preview = $3,
              ultima_mensagem_em = CURRENT_TIMESTAMP,
-             fechado_em = CASE WHEN $2::text = 'ABERTO' THEN NULL ELSE fechado_em END
+             fechado_em = CASE WHEN $5::boolean THEN NULL ELSE fechado_em END
          WHERE id = $1`,
-        [conversaId, novoStatus, preview.slice(0, 140), usuarioExternoIdFinal]
+        [conversaId, novoStatus, preview.slice(0, 140), usuarioExternoIdFinal, novoStatus === 'ABERTO']
       );
 
       return ins.rows[0];

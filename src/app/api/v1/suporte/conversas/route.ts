@@ -33,11 +33,11 @@ export async function GET(req: NextRequest) {
            FROM public.suporte_conversas
            WHERE sistema_id = $1
              AND (
-               ($2::text <> '' AND usuario_externo_id = $2)
+               ($2::text <> '' AND COALESCE(usuario_externo_id, '')::text = $2::text)
                OR (
                  (usuario_externo_id IS NULL OR usuario_externo_id = '')
                  AND $3::text <> ''
-                 AND LOWER(TRIM(usuario_externo_nome)) = LOWER(TRIM($3))
+                 AND LOWER(TRIM(usuario_externo_nome)) = LOWER(TRIM($3::text))
                )
              )
            ORDER BY
